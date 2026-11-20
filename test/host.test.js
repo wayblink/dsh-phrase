@@ -174,3 +174,39 @@ test("a malformed store file is reported instead of silently emptied", async (t)
   assert.equal(response.status, 500);
   assert.equal(response.json.error, "store_corrupt");
 });
+
+test("a use is counted, persisted and reorders the list", async (t) => {
+  const { home, call, cleanup } = await mount();
+  t.after(cleanup);
+
+  for (const text of ["第一句", "第二句"]) {
+    await call({ method: "POST", headers: jsonHeaders, body: JSON.stringify({ action: "add", text }) });
+  }
+  const listed = await call({});
+  const target = listed.json.phrases.find((row) => row.text === "第二句");
+
+  const used = await call({
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ action: "use", id: target.id }),
+  });
+  assert.equal(used.status, 200, used.body);
+  assert.equal(used.json.phrases[0].id, target.id, "the used phrase leads the answer");
+  assert.equal(used.json.phrases[0].useCount, 1);
+
+  // The file keeps the saving order; only the answer is ordered by usage.
+  const disk = JSON.parse(await readFile(join(home, "dsh-phrase.json"), "utf8"));
+  assert.deepEqual(disk.phrases.map((row) => row.text), ["第一句", "第二句"]);
+  assert.equal(disk.phrases[1].useCount, 1);
+
+  const after = await call({});
+  assert.equal(after.json.phrases[0].id, target.id);
+
+  const unknown = await call({
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ action: "use", id: "nope" }),
+  });
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.json.error, "not_found");
+});

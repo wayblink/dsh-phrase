@@ -13,7 +13,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { applyAction, normalizeState } from "./src/store.js";
+import { applyAction, normalizeState, sortedPhrases } from "./src/store.js";
 
 export const name = "phrases";
 
@@ -105,7 +105,8 @@ export function apply(ctx) {
         try {
           if (request.method === "GET" || request.method === "HEAD") {
             const state = await readState();
-            send(200, { phrases: state.phrases });
+            // Display order (most used first); the file keeps the saving order.
+            send(200, { phrases: sortedPhrases(state.phrases) });
             return;
           }
           if (request.method !== "POST") {
@@ -160,7 +161,7 @@ export function apply(ctx) {
             send(400, { error: result.error });
             return;
           }
-          send(200, { phrases: result.state.phrases });
+          send(200, { phrases: sortedPhrases(result.state.phrases) });
         } catch (error) {
           const code = /** @type {any} */ (error)?.code;
           if (code === "store_corrupt") {

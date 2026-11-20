@@ -290,6 +290,22 @@ window.__ModuleLoader__.load({
       return text;
     }
 
+    /**
+     * Record that a phrase was just inserted. Usage drives the display order, so
+     * this has to reach the Host before the next read; the call itself is
+     * fire-and-forget — a failed counter must never block an insertion, and the
+     * list refreshes on the next open anyway.
+     *
+     * @param id - the phrase that landed in the composer.
+     * @returns the re-sorted list when the Host answered, else null.
+     */
+    async function recordUse(id) {
+      if (typeof id !== "string" || id === "") return null;
+      const result = await writePhrase({ action: "use", id });
+      if (!result.ok) return null;
+      return Array.isArray(result.body?.phrases) ? result.body.phrases : null;
+    }
+
     function usePhrases() {
       const [state, setState] = useState({ status: "loading", phrases: [], error: null });
       const [nonce, setNonce] = useState(0);
@@ -446,7 +462,7 @@ window.__ModuleLoader__.load({
           "div",
           {
             title: t("clickToInsert"),
-            onClick: () => onInsert(phrase.text),
+            onClick: () => onInsert(phrase),
             style: {
               flex: "1 1 auto",
               minWidth: 0,
@@ -471,7 +487,7 @@ window.__ModuleLoader__.load({
           : h(
               "div",
               { style: { display: "flex", gap: 4, flex: "0 0 auto" } },
-              button(t("insert"), t("clickToInsert"), () => onInsert(phrase.text), { tone: "accent" }),
+              button(t("insert"), t("clickToInsert"), () => onInsert(phrase), { tone: "accent" }),
               button(t("edit"), t("edit"), () => onStartEdit(phrase)),
               button(t("delete"), t("delete"), () => onStartDelete(phrase.id)),
             ),
@@ -493,29 +509,40 @@ window.__ModuleLoader__.load({
       const draft = useDraft((state) => (state && typeof state.draft === "string" ? state.draft : ""));
 
       const insert = useCallback(
-        (text) => {
+        (phrase) => {
+          const text = phrase.text;
           const actions = props.inputActions;
           if (actions === undefined) {
             setNotice({ key: "insertUnavailable" });
             return;
           }
+          let landed = false;
           try {
             const span = actions.captureInsertion();
             if (actions.insertText(text, span)) {
               setNotice({ key: "inserted" });
-              return;
+              landed = true;
             }
           } catch {
             // Fall through to the whole-draft fallback.
           }
-          try {
-            actions.setDraft(`${draft}${draft === "" ? "" : "\n"}${text}`);
-            setNotice({ key: "appended" });
-          } catch {
-            setNotice({ key: "insertFailed" });
+          if (!landed) {
+            try {
+              actions.setDraft(`${draft}${draft === "" ? "" : "\n"}${text}`);
+              setNotice({ key: "appended" });
+              landed = true;
+            } catch {
+              setNotice({ key: "insertFailed" });
+            }
           }
+          if (!landed) return;
+          // Count the use; the answer is the list in its new display order, so
+          // the panel reorders the moment the phrase is picked.
+          recordUse(phrase.id).then((sorted) => {
+            if (sorted !== null) setPhrases(sorted);
+          });
         },
-        [props.inputActions, draft],
+        [props.inputActions, draft, setPhrases],
       );
 
       const save = useCallback(
@@ -851,27 +878,34 @@ window.__ModuleLoader__.load({
        * @param text - the phrase to insert.
        */
       const insert = useCallback(
-        (text) => {
+        (phrase) => {
+          const text = phrase.text;
           const actions = props.inputActions;
           if (actions === undefined) {
             publishPhraseMenu({ notice: "menuInsertFailed" });
             return;
           }
+          let landed = false;
           try {
             const span = actions.captureInsertion();
             if (actions.insertText(text, span)) {
               publishPhraseMenu({ open: false, notice: null });
-              return;
+              landed = true;
             }
           } catch {
             // Fall through to the whole-draft fallback.
           }
-          try {
-            actions.setDraft(`${draft}${draft === "" ? "" : "\n"}${text}`);
-            publishPhraseMenu({ open: false, notice: null });
-          } catch {
-            publishPhraseMenu({ notice: "menuInsertFailed" });
+          if (!landed) {
+            try {
+              actions.setDraft(`${draft}${draft === "" ? "" : "\n"}${text}`);
+              publishPhraseMenu({ open: false, notice: null });
+              landed = true;
+            } catch {
+              publishPhraseMenu({ notice: "menuInsertFailed" });
+            }
           }
+          // Count the use so the next open leads with what is actually used.
+          if (landed) void recordUse(phrase.id);
         },
         [props.inputActions, draft],
       );
@@ -881,7 +915,7 @@ window.__ModuleLoader__.load({
       }, [insert]);
       // Stable identities keep the publish effect off the keystroke path: the
       // facade's `inputActions` object is the host's, not ours to assume stable.
-      const publishedInsert = useCallback((text) => insertRef.current(text), []);
+      const publishedInsert = useCallback((phrase) => insertRef.current(phrase), []);
       const publishedManage = useCallback(() => {
         publishPhraseMenu({ open: false, notice: null });
         try {
@@ -1093,7 +1127,7 @@ window.__ModuleLoader__.load({
                       // Same reason as the chip: keep the composer's caret.
                       onMouseDown: (event) => event.preventDefault(),
                       onClick: () => {
-                        if (typeof menu.insert === "function") menu.insert(phrase.text);
+                        if (typeof menu.insert === "function") menu.insert(phrase);
                       },
                     },
                     h("span", { "data-phrase-row-text": "" }, phrase.text),

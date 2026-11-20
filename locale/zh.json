@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "口头禅",
-    "description": "把常说的话存起来，在新会话页那一行的口头禅 chip 或右侧面板里点一下就能插入输入框；存放在 <DSH_HOME>/dsh-phrase.json，可增删改。",
+    "description": "把常说的话存起来，在新会话页那一行的口头禅 chip 或右侧面板里点一下就能插入输入框；存放在 <DSH_HOME>/dsh-phrase.json，可增删改。列表按使用频率排序：常用的在前，次数相同看最近一次使用。",
     "detail": "docs/DETAIL.md"
   }
 }

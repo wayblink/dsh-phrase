@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Canned phrases",
-    "description": "Save the lines you type often and insert them with one click — from the New Session row chip or the right-Sidebar panel; stored in <DSH_HOME>/dsh-phrase.json.",
+    "description": "Save the lines you type often and insert them with one click — from the New Session row chip or the right-Sidebar panel; stored in <DSH_HOME>/dsh-phrase.json. The list leads with the phrases you use most.",
     "detail": "docs/DETAIL.md"
   }
 }

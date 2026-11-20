@@ -14,7 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url));
  * uses: `register` keeps the dictionaries, `bind` resolves the active language.
  * `language` picks which dictionary the panel reads.
  */
-function mount(hookValues = [], language = "zh") {
+function mount(hookValues = [], language = "zh", options = {}) {
   const tabs = [];
   const slots = new Map();
   const opened = [];
@@ -81,7 +81,7 @@ function mount(hookValues = [], language = "zh") {
       },
     },
     document: { baseURI: "http://example/" },
-    fetch: async () => ({ ok: true, text: async () => JSON.stringify({ phrases: [] }) }),
+    fetch: options.fetch ?? (async () => ({ ok: true, text: async () => JSON.stringify({ phrases: [] }) })),
     location: { origin: "http://example", href: "http://example/" },
     URL,
     console,
@@ -226,4 +226,53 @@ test("without composer actions the panel explains instead of throwing", () => {
   // The notice is state, not tree; the point is that the handler tolerates the
   // absence of the composer actions without throwing.
   assert.ok(true);
+});
+
+test("an insertion is counted as a use, and the new order is adopted", async () => {
+  const requests = [];
+  const fetchImpl = async (url, init = {}) => {
+    const body = init.body === undefined ? null : JSON.parse(String(init.body));
+    requests.push({ url: String(url), body });
+    if (body !== null && body.action === "use") {
+      // The Host answers with the list already reordered.
+      return {
+        ok: true,
+        text: async () => JSON.stringify({ phrases: [READY.phrases[1], READY.phrases[0]] }),
+      };
+    }
+    return { ok: true, text: async () => JSON.stringify({ phrases: READY.phrases }) };
+  };
+
+  const actions = {
+    captureInsertion: () => ({ rev: 1 }),
+    insertText: () => true,
+    setDraft: () => {},
+  };
+  const { slots } = mount(PANEL_HOOKS, "zh", { fetch: fetchImpl });
+  const panel = slots.get("sidebar.right.pane.tab:dsh-phrase/panel");
+  const tree = expand(panel({ inputActions: actions, useInput: (selector) => selector({ draft: "" }) }));
+  const insertButton = find(tree, (el) => el.type === "button" && el.props?.title === "点击插入到输入框");
+  insertButton.props.onClick({ stopPropagation() {} });
+
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const used = requests.filter((request) => request.body?.action === "use");
+  assert.equal(used.length, 1, "one insertion records exactly one use");
+  assert.deepEqual(used[0].body, { action: "use", id: "p_1" });
+});
+
+test("a refused insertion records no use", async () => {
+  const requests = [];
+  const fetchImpl = async (url, init = {}) => {
+    requests.push({ url: String(url), body: init.body === undefined ? null : JSON.parse(String(init.body)) });
+    return { ok: true, text: async () => JSON.stringify({ phrases: READY.phrases }) };
+  };
+  // No composer actions at all: the panel explains and must not count anything.
+  const { slots } = mount(PANEL_HOOKS, "zh", { fetch: fetchImpl });
+  const panel = slots.get("sidebar.right.pane.tab:dsh-phrase/panel");
+  const tree = expand(panel({ inputActions: undefined, useInput: () => "" }));
+  const insertButton = find(tree, (el) => el.type === "button" && el.props?.title === "点击插入到输入框");
+  insertButton.props.onClick({ stopPropagation() {} });
+
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(requests.filter((request) => request.body?.action === "use"), []);
 });

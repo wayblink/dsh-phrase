@@ -2,7 +2,7 @@
 
 Canned phrases for DeepSeek Harness — save the lines you type often, then drop one into the composer with a single click.
 
-[![version](https://img.shields.io/badge/version-0.2.0-4d6bfe)](./package.json)
+[![version](https://img.shields.io/badge/version-0.3.0-4d6bfe)](./package.json)
 [![dsh](https://img.shields.io/badge/dsh-%E2%89%A5%200.2.2--rc.1-4d6bfe)](./package.json)
 [![license](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
@@ -28,6 +28,7 @@ Canned phrases for DeepSeek Harness — save the lines you type often, then drop
 - **A right-Sidebar "Phrases" tab** to add, edit and delete lines, with a live count and a **Refresh** that re-reads the Host store.
 - **Insertion keeps your draft** — the phrase goes in at the caret through the conversation's own insertion API, so text you were already typing, reference chips and attachments stay untouched. If the editor refuses (locked, or the draft moved), the line is appended to the draft and the panel says so instead of failing silently.
 - **Keyboard reachable** — the dropdown opens from the keyboard, takes focus, moves with Arrow / Home / End, and Escape closes it and returns you to the chip. A pointer open deliberately leaves the caret in the composer.
+- **Ordered by what you actually use** — the list leads with your most-used lines and breaks ties by the most recent use, so the line you reach for every day stays on top. Saving order is kept on disk, so nothing is lost if you stop using one.
 - **Your data stays yours** — the list lives on the Host in `<DSH_HOME>/dsh-phrase.json`, survives DSH restarts, is independent of the browser origin, and can be edited by hand. The plugin registers no model tools: nothing is sent anywhere until you insert a line and press send.
 - **Bilingual UI** — English and 中文 follow the GUI language (Settings → General → Language).
 
@@ -53,7 +54,9 @@ The list lives in `<DSH_HOME>/dsh-phrase.json` (default `~/.dsh/dsh-phrase.json`
 | Route | Purpose |
 |---|---|
 | `GET /api/dsh-phrase` | `{ phrases: [{ id, text, createdAt }] }` |
-| `POST /api/dsh-phrase` | `{ action: "add" \| "update" \| "delete", id?, text? }` → the updated list |
+| `POST /api/dsh-phrase` | `{ action: "add" \| "update" \| "delete" \| "use", id?, text? }` → the updated list, in display order |
+
+A phrase that has been inserted carries `useCount` and `lastUsedAt` next to its text; the two routes always answer in display order (most used first, then most recently used, then oldest saved), while the file keeps the saving order. Counting a use is what `"use"` does, and it is fired after a successful insertion — a counter that fails never blocks the insertion.
 
 A write needs `content-type: application/json` and an `x-dsh-phrase-write: 1` header — both force a CORS preflight this server never answers — and a foreign `Origin` is refused. Writes are serialized and atomic (temp file + rename), so two browser tabs cannot lose an edit. A corrupt store is reported with `store_corrupt` and its path instead of being treated as an empty list.
 
@@ -72,6 +75,12 @@ node --test test/*.test.js
 Layout: `index.js` (Host routes), `src/store.js` (pure shape and validation), `client.js` (the panel, the composer chip, the dropdown and insertion), `cordis.patch.yml` (the bundle row), `locale/` (Plugin Manager metadata), `docs/DETAIL.md` (the detail page).
 
 ## Changelog
+
+### 0.3.0 — 2026-11-20
+
+- **The list is ordered by usage**: most-used first, then most recently used, then the oldest saved. Picking a line from the panel or the dropdown counts as one use, and the panel reorders as soon as the phrase lands in the composer.
+- **Usage lives in the store**, next to the phrase (`useCount`, `lastUsedAt`, both optional), so the order survives a restart; the file still keeps the saving order and reading never rewrites it.
+- The Host answers `/api/dsh-phrase` in display order for reads and writes alike, and gains a `use` action; the plugin-manager description and the detail page document the order.
 
 ### 0.2.0 — 2026-11-20
 
@@ -100,6 +109,7 @@ MIT © wayblink
 - **右侧「口头禅」面板**：新增、编辑、删除，显示条数，**刷新** 可重新读取 Host 上的列表。
 - **插入不动你的草稿**：走会话自己的插入接口，插在光标处，正在打的字、引用块和附件都保留；编辑器拒绝时（锁定或草稿版本变化）退化为追加到草稿末尾并给出提示，不会静默失败。
 - **键盘可用**：键盘打开时焦点进入列表，Arrow / Home / End 移动，Escape 关闭并把焦点还给 chip；鼠标打开时则刻意不抢焦点，好让光标留在输入框里。
+- **按使用频率排序**：常用的排前面，次数相同则最近用过的在前，你每天都会点的那句一直在最上面；文件里仍保留保存顺序，某句不再用也不会丢。
 - **数据在自己机器上**：列表存在 `<DSH_HOME>/dsh-phrase.json`，重启 DSH 不丢，与浏览器域无关，也可以直接编辑文件。插件不注册任何模型工具，不插入不发送就什么都不外传。
 - **中英文界面**跟随 DSH 的语言设置（设置 → 通用 → 语言）。
 
@@ -125,7 +135,9 @@ dsh plugin add dsh-phrase
 | 路由 | 作用 |
 |---|---|
 | `GET /api/dsh-phrase` | `{ phrases: [{ id, text, createdAt }] }` |
-| `POST /api/dsh-phrase` | `{ action: "add" \| "update" \| "delete", id?, text? }` → 更新后的列表 |
+| `POST /api/dsh-phrase` | `{ action: "add" \| "update" \| "delete" \| "use", id?, text? }` → 更新后的列表（按显示顺序） |
+
+插入过的句子会多带 `useCount` 与 `lastUsedAt` 两个字段；两个路由返回的都是显示顺序（常用在前，其次最近使用，最后按保存时间），文件本身仍保存保存顺序。计数就是 `"use"` 动作，在插入成功之后触发，计数失败绝不阻塞插入。
 
 写请求要求 `content-type: application/json` 与 `x-dsh-phrase-write: 1` 头（都会触发本服务不响应的 CORS 预检），并拒绝 Origin 与 Host 不一致的请求。写入串行且原子（临时文件 + rename），两个标签页同时改也不会丢；文件损坏时返回 `store_corrupt` 并给出路径，不会静默当成空列表。
 
@@ -144,6 +156,12 @@ node --test test/*.test.js
 代码结构：`index.js`（Host 路由）、`src/store.js`（纯数据形状与校验）、`client.js`（面板、chip、下拉与插入）、`cordis.patch.yml`（bundle 行）、`locale/`（插件管理页元数据）、`docs/DETAIL.md`（详情页）。
 
 ### 变更记录
+
+#### 0.3.0 — 2026-11-20
+
+- **列表按使用频率排序**：常用在前，其次最近使用，最后按保存时间。从面板或下拉里点一句就算一次使用，句子落进输入框后面板立刻重排。
+- **使用统计存在存储里**，与句子并排（`useCount`、`lastUsedAt`，都可缺省），重启不丢；文件本身仍保持保存顺序，读取不会改写文件。
+- Host 端读和写都按显示顺序返回，并新增 `use` 动作；插件管理页描述与详情页同步说明该排序。
 
 #### 0.2.0 — 2026-11-20
 

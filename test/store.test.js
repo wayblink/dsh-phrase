@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MAX_PHRASES, MAX_TEXT_LENGTH, applyAction, cleanText, normalizeState } from "../src/store.js";
+import { MAX_PHRASES, MAX_TEXT_LENGTH, applyAction, cleanText, compareByUsage, normalizeState, sortedPhrases } from "../src/store.js";
 
 const clock = { id: "p_test_1", now: "2026-11-19T03:00:00.000Z" };
 const empty = { version: 1, phrases: [] };
@@ -79,4 +79,78 @@ test("normalizeState drops junk, duplicates and over-cap rows", () => {
 test("cleanText normalizes CRLF but keeps an intentional line break", () => {
   assert.equal(cleanText("第一行\r\n第二行"), "第一行\n第二行");
   assert.equal(cleanText("  \n  好的  "), "好的");
+});
+
+test("use counts one insertion and stamps the moment", () => {
+  const first = applyAction(withPhrases("A", "B"), { action: "use", id: "p_2" }, clock);
+  assert.equal(first.error, undefined);
+  assert.deepEqual(first.state.phrases[1], {
+    id: "p_2",
+    text: "B",
+    createdAt: "2026-11-19T00:00:00.000Z",
+    useCount: 1,
+    lastUsedAt: "2026-11-19T03:00:00.000Z",
+  });
+  assert.equal(first.state.phrases[0].useCount, undefined, "the untouched row gains no usage keys");
+
+  const second = applyAction(first.state, { action: "use", id: "p_2" }, { now: "2026-11-19T04:00:00.000Z" });
+  assert.equal(second.state.phrases[1].useCount, 2);
+  assert.equal(second.state.phrases[1].lastUsedAt, "2026-11-19T04:00:00.000Z");
+  assert.equal(second.state.phrases[1].text, "B", "usage never rewrites the text");
+});
+
+test("use refuses an unknown or missing id", () => {
+  assert.equal(applyAction(withPhrases("A"), { action: "use", id: "nope" }).error, "not_found");
+  assert.equal(applyAction(withPhrases("A"), { action: "use" }).error, "not_found");
+});
+
+test("the display order is usage first, then recency, then age", () => {
+  const rows = [
+    { id: "old-favourite", text: "A", createdAt: "2026-01-01T00:00:00.000Z", useCount: 9, lastUsedAt: "2026-01-02T00:00:00.000Z" },
+    { id: "fresh-3", text: "B", createdAt: "2026-01-02T00:00:00.000Z", useCount: 3, lastUsedAt: "2026-02-02T00:00:00.000Z" },
+    { id: "fresh-3-later", text: "C", createdAt: "2026-01-03T00:00:00.000Z", useCount: 3, lastUsedAt: "2026-03-02T00:00:00.000Z" },
+    { id: "never-new", text: "D", createdAt: "2026-01-05T00:00:00.000Z" },
+    { id: "never-old", text: "E", createdAt: "2026-01-04T00:00:00.000Z" },
+  ];
+  assert.deepEqual(sortedPhrases(rows).map((row) => row.id), [
+    "old-favourite",
+    "fresh-3-later",
+    "fresh-3",
+    "never-old",
+    "never-new",
+  ]);
+  // Sorting is a view: the input keeps its order.
+  assert.deepEqual(rows.map((row) => row.id), [
+    "old-favourite",
+    "fresh-3",
+    "fresh-3-later",
+    "never-new",
+    "never-old",
+  ]);
+});
+
+test("usage fields survive a reload but junk is dropped", () => {
+  const state = normalizeState({
+    phrases: [
+      { id: "p_1", text: "A", createdAt: "2026-01-01T00:00:00.000Z", useCount: 7, lastUsedAt: "2026-02-01T00:00:00.000Z" },
+      { id: "p_2", text: "B", createdAt: "2026-01-01T00:00:00.000Z", useCount: -3 },
+      { id: "p_3", text: "C", createdAt: "2026-01-01T00:00:00.000Z", useCount: 2.5 },
+      { id: "p_4", text: "D", createdAt: "2026-01-01T00:00:00.000Z", lastUsedAt: "not a date" },
+    ],
+  });
+  assert.deepEqual(state.phrases[0], {
+    id: "p_1",
+    text: "A",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    useCount: 7,
+    lastUsedAt: "2026-02-01T00:00:00.000Z",
+  });
+  assert.equal(state.phrases[1].useCount, undefined);
+  assert.equal(state.phrases[2].useCount, undefined);
+  assert.equal(state.phrases[3].lastUsedAt, undefined);
+});
+
+test("compareByUsage is a total order on equal rows", () => {
+  const row = { id: "p_1", text: "A", createdAt: "2026-01-01T00:00:00.000Z" };
+  assert.equal(compareByUsage(row, { ...row }), 0);
 });
